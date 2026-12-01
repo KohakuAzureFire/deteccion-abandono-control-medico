@@ -142,19 +142,21 @@ pre{background:var(--soft);padding:12px;border-radius:8px;overflow-x:auto;font-s
   <div class="card">
     <div class="fila" style="justify-content:space-between;margin-bottom:10px">
       <h2 style="margin:0">Por llamar, en orden de prioridad</h2>
-      <div class="fila" style="flex:0 1 520px">
+      <div class="fila" style="flex:0 1 760px">
+        <label for="buscar" style="flex:1 1 220px">Buscar paciente<input id="buscar" type="search" placeholder="Código, distrito, edad…" autocomplete="off"></label>
         <label for="ver" style="flex:1 1 200px">Mostrar<select id="ver"><option value="todas">Todas las pendientes</option><option value="hoy">Solo las marcadas en verde</option></select></label>
         <button type="button" id="aplicar" disabled>Aplicar cambios</button>
       </div>
     </div>
     <div id="msjAplicar" class="err"></div>
+    <p id="msjBuscar" class="nota" style="margin:0 0 6px" hidden></p>
     <div class="scroll"><table class="stack" id="tabla"></table></div>
     <p class="nota">Riesgo inicial: probabilidad estimada de inasistencia calculada con los datos de la cita, antes de llamar; la alerta se activa desde 19 %. Las citas en "No contesta" suben al inicio para volver a llamar. No es un diagnóstico.</p>
   </div>
   <div class="card" id="cajaAtendidas" hidden>
     <h2>Atendidas</h2>
     <div class="scroll"><table class="stack" id="atendidas"></table></div>
-    <p class="nota">El riesgo inicial no se modifica al confirmar: el modelo no tiene datos sobre el efecto de una llamada. Si la cita se reprograma, la probabilidad se recalcula con la nueva fecha, porque cambian los días de espera y el día de la semana. Para regresar una cita a la lista, cambie su estado a "Pendiente" y aplique.</p>
+    <p class="nota">El riesgo inicial no se modifica al confirmar: el modelo no tiene datos sobre el efecto de una llamada. Si la cita se reprograma, la probabilidad se recalcula con la nueva fecha, porque cambian los días de espera y el día de la semana. Para cambiar un resultado ya registrado, pulse <b>Corregir</b>, elija el nuevo estado y aplique; el resultado anterior queda en el historial.</p>
   </div>
 </section>
 
@@ -163,6 +165,7 @@ pre{background:var(--soft);padding:12px;border-radius:8px;overflow-x:auto;font-s
     <form id="f" class="card" novalidate>
       <h2>Revisar una cita al agendarla</h2>
       <div class="campos">
+        <label for="cod" style="grid-column:1/-1">Código o historia clínica (opcional)<input id="cod" type="text" autocomplete="off" placeholder="Para identificarla en la lista"></label>
         <label for="edad">Edad (años)<input id="edad" type="number" min="0" max="120" placeholder="Ej.: 58"></label>
         <label for="sexo">Sexo registrado<select id="sexo"><option value="F">F</option><option value="M">M</option></select></label>
         <label for="fs">Fecha de agendamiento<input id="fs" type="date"></label>
@@ -176,7 +179,10 @@ pre{background:var(--soft);padding:12px;border-radius:8px;overflow-x:auto;font-s
         </div>
       </div>
     </form>
-    <div class="card" aria-live="polite"><h2>Resultado</h2><div id="out"></div></div>
+    <div class="card" aria-live="polite"><h2>Resultado</h2><div id="out"></div>
+      <div id="cajaAgregar" hidden style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
+        <button type="button" id="agregar">Agregar a la agenda</button>
+        <p id="msjAgregar" class="nota" style="margin:8px 0 0"></p></div></div>
   </div>
 </section>
 
@@ -189,7 +195,8 @@ pre{background:var(--soft);padding:12px;border-radius:8px;overflow-x:auto;font-s
         <li>Indique cuántas llamadas puede hacer el equipo. Se marcan en verde las citas a llamar.</li>
         <li>Registre el resultado de cada llamada y pulse "Aplicar cambios": las confirmadas y reprogramadas pasan a "Atendidas", las de "No contesta" suben para volver a llamar y, si una cita no aplica, su lugar lo ocupa la siguiente.</li>
         <li>Al terminar, descargue la lista. Para continuar otro día o en otro equipo, cargue esa lista descargada: se recuperan los estados y notas.</li>
-        <li>Para una cita nueva, use "Revisar una cita" en el momento de agendarla.</li>
+        <li>Para una cita nueva, use "Revisar una cita" en el momento de agendarla y pulse "Agregar a la agenda": se suma a la lista de su fecha sin volver a exportar el archivo.</li>
+        <li>Si un paciente devuelve la llamada, búsquelo con "Buscar paciente". Un resultado ya registrado solo se cambia con el botón "Corregir".</li>
       </ol>
       <h3>Formato del archivo</h3>
       <pre id="plantilla">CodigoHC;Telefono;Distrito;Edad;Sexo;ProgramaSocial;Hipertension;Diabetes;Alcoholismo;Discapacidad;FechaAgendamiento;FechaCita</pre>
@@ -307,6 +314,7 @@ const DIAS7 = 7 * 86400000, DSEM = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', '
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const hoyISO = () => iso(new Date());
 const dmy = (s) => { const [a, b, c] = String(s).split('-'); return `${c}/${b}/${a}`; };
+const hm = (t) => { const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // ---------- almacenamiento en este navegador ----------
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
@@ -316,6 +324,8 @@ let mem = ls.get('estados_llamadas_v2', {});
 for (const k of Object.keys(mem)) if (!mem[k].t || Date.now() - mem[k].t > DIAS7) delete mem[k];
 const guardar = () => ls.set('estados_llamadas_v2', mem);
 let pend = {};   // cambios de estado sin aplicar
+let editando = new Set();   // citas atendidas con "Corregir" activo
+let agendaActual = null;
 
 function ruta() {
   const v = ['lista', 'nueva', 'guia'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'lista';
@@ -346,7 +356,7 @@ function parseCSV(txt) {
 // ---------- cargar la agenda ----------
 let datos = [], H = [], extras = [], capTocada = false;
 function cargar(txt, origen) {
-  const filas = parseCSV(String(txt).replace(/^﻿/, '')); datos = []; extras = []; pend = {}; $('msjAplicar').textContent = '';
+  const filas = parseCSV(String(txt).replace(/^﻿/, '')); datos = []; extras = []; pend = {}; editando = new Set(); $('msjAplicar').textContent = '';
   if (filas.length < 2) { $('rech').textContent = 'El archivo no contiene citas.'; return dibujar(); }
   H = filas[0].map((h) => h.trim());
   const canon = H.map((h) => ALIAS[sinTilde(h)] || null), esSalida = H.map((h) => SALIDA_N.includes(sinTilde(h)));
@@ -364,7 +374,7 @@ function cargar(txt, origen) {
     if (r.error) { rech.push(`Fila ${i + 2}: ${r.error.join('; ')}`); return; }
     if (jEst >= 0 && ESTADOS.includes(raw[H[jEst]])) {
       const e = raw[H[jEst]], n = jNota >= 0 ? raw[H[jNota]] : '', nf = jNF >= 0 ? normFecha(raw[H[jNF]]) : '';
-      if (e !== 'Pendiente' || n) { mem[clave] = { e, n, f: nf, t: Date.now() }; recuperados++; }
+      if (e !== 'Pendiente' || n) { mem[clave] = { ...(mem[clave] || {}), e, n, f: nf, t: Date.now(), tr: mem[clave]?.tr || Date.now() }; recuperados++; }
     }
     const s = m.puntuar(r.x);
     datos.push({ c, ex, raw, espera: r.espera, s, p: m.probabilidad(s), dia: String(c.AppointmentDay).slice(0, 10), clave });
@@ -385,7 +395,7 @@ function cargar(txt, origen) {
 function mostrarInfo(o, recuperados) {
   const f = new Date(o.cargado);
   $('info').hidden = false; $('borrar').hidden = false;
-  $('info').innerHTML = `${o.restaurada ? 'Agenda restaurada' : 'Agenda cargada'}: <b>${esc(o.nombre)}</b> (${esc(iso(f))} ${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}).` +
+  $('info').innerHTML = `${o.restaurada ? 'Agenda restaurada' : 'Agenda cargada'}: <b>${esc(o.nombre)}</b> (${esc(iso(f))} ${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')})${o.agregadas ? `, con ${o.agregadas} cita(s) agregada(s) desde "Revisar una cita"` : ''}.` +
     (recuperados ? ` Se recuperaron ${recuperados} estados o notas del archivo.` : '') +
     (o.guardada === false ? ' <span class="err">No se pudo guardar en este navegador: al recargar tendrá que cargarla de nuevo.</span>' : ' Queda guardada en este navegador por 7 días.');
 }
@@ -395,7 +405,7 @@ const estadoDe = (d) => mem[d.clave]?.e || 'Pendiente';
 function preparar(f = $('fecha').value) {
   const lista = visibles(f), cap = Math.max(0, Math.floor(+$('cap').value || 0));
   lista.forEach((d) => { d.estado = estadoDe(d); d.nota = mem[d.clave]?.n || ''; d.nf = mem[d.clave]?.f || ''; d.p2 = null;
-    if (d.estado === 'Reprogramada' && d.nf) { const r = m.preparar({ ...d.c, ScheduledDay: (mem[d.clave].t ? iso(new Date(mem[d.clave].t)) : hoyISO()), AppointmentDay: d.nf }); if (!r.error) { d.p2 = m.probabilidad(m.puntuar(r.x)); d.espera2 = r.espera; } } });
+    if (d.estado === 'Reprogramada' && d.nf) { const r = m.preparar({ ...d.c, ScheduledDay: (mem[d.clave].tr ? iso(new Date(mem[d.clave].tr)) : hoyISO()), AppointmentDay: d.nf }); if (!r.error) { d.p2 = m.probabilidad(m.puntuar(r.x)); d.espera2 = r.espera; } } });
   const usadas = lista.filter((d) => d.estado === 'Confirmó asistencia' || d.estado === 'Reprogramada').length;
   const cola = [...lista.filter((d) => d.estado === 'No contesta'), ...lista.filter((d) => d.estado === 'Pendiente')];
   const libres = Math.max(0, cap - usadas);
@@ -410,6 +420,12 @@ function celdaEstado(d) {
   return `<td><select data-k="${esc(d.clave)}" data-t="e" aria-label="Estado de la llamada">${ESTADOS.map((x) => `<option${x === e ? ' selected' : ''}>${x}</option>`).join('')}</select>` +
     (e === 'Reprogramada' ? `<input type="date" data-k="${esc(d.clave)}" data-t="f" value="${esc(nf)}" aria-label="Nueva fecha de la cita" title="Nueva fecha de la cita">` : '') + '</td>';
 }
+function celdaFija(d) {
+  const r = mem[d.clave] || {}, h = (r.h || []).slice(-2).reverse();
+  return `<td><span class="tag ${d.estado === 'No aplica' ? 't-gr' : 't-ok'}">${esc(d.estado)}</span><br><span class="nota">Registrado ${r.tr ? hm(r.tr) : ''}</span>` +
+    h.map((x) => `<br><span class="nota">Antes: ${esc(x.e)}${x.f ? ' (' + dmy(x.f) + ')' : ''} · ${hm(x.tr)}</span>`).join('') +
+    `<br><button type="button" class="sec" data-corregir="${esc(d.clave)}" style="min-height:34px;padding:4px 12px;margin-top:6px;font-size:13.5px">Corregir</button></td>`;
+}
 const celdaNota = (d) => `<td><input data-k="${esc(d.clave)}" data-t="n" value="${esc(d.nota)}" aria-label="Nota" placeholder="Opcional"></td>`;
 const barra = (p) => `<div class="barra"><i style="width:${Math.min(100, p * 200).toFixed(1)}%"></i></div><span class="nota">${pct(p)}</span>`;
 
@@ -419,22 +435,23 @@ function dibujar() {
   const verdes = cola.filter((d) => d.hoy).length, nc = lista.filter((d) => d.estado === 'No contesta').length;
   $('resumen').innerHTML = `<div class="kpi"><b>${lista.length}</b><span>citas en la agenda</span></div><div class="kpi"><b style="color:var(--alert)">${al}</b><span>con alerta (≥ ${pct(U)})</span></div>
     <div class="kpi"><b>${Math.round(esp)}</b><span>inasistencias esperadas antes de llamar</span></div>
-    <div class="kpi"><b style="color:var(--teal)">${verdes}</b><span>por llamar (capacidad ${cap}${usadas ? `, ${usadas} ya atendidas` : ''})</span></div>
+    <div class="kpi"><b style="color:var(--teal)">${verdes}</b><span>por llamar (capacidad ${cap}${usadas ? `, ${usadas} ya ${usadas === 1 ? 'atendida' : 'atendidas'}` : ''})</span></div>
     <div class="kpi"><b style="color:var(--ok)">${atendidas.length}</b><span>atendidas${nc ? ` · ${nc} por volver a llamar` : ''}</span></div>`;
   const ex = extras.slice(0, 3), nP = Object.keys(pend).length;
   $('aplicar').disabled = !nP; $('aplicar').textContent = nP ? `Aplicar cambios (${nP})` : 'Aplicar cambios';
-  const vis = cola.filter((d) => ver !== 'hoy' || d.hoy);
+  const q = sinTilde($('buscar').value), coincide = (d) => !q || sinTilde([...Object.values(d.ex), d.c.Age, d.c.Gender, dmy(d.dia)].join(' ')).includes(q);
+  const vis = cola.filter((d) => (ver !== 'hoy' || d.hoy) && coincide(d)), visAt = atendidas.filter(coincide);
+  $('msjBuscar').hidden = !q; $('msjBuscar').textContent = q ? `Búsqueda: ${vis.length} por llamar y ${visAt.length} atendidas coinciden.` : '';
   const cabEx = ex.map((h) => `<th>${esc(h)}</th>`).join(''), celEx = (d) => ex.map((h) => `<td class="f">${esc(d.ex[h])}</td>`).join('');
   $('tabla').innerHTML = vis.length ? `<thead><tr><th class="n">Orden</th>${cabEx}<th class="f">Fecha de cita</th><th class="n">Edad</th><th>Sexo</th><th class="n">Espera (días)</th><th>Riesgo inicial</th><th>Alerta</th><th>Estado</th><th>Nota</th></tr></thead><tbody>` +
     vis.map((d) => `<tr class="${d.hoy ? 'hoy' : 'fuera'} ${d.p >= U ? 'al' : ''} ${pend[d.clave] ? 'cambio' : ''}"><td class="n">${d.pos}</td>${celEx(d)}<td class="f">${dmy(d.dia)}</td><td class="n">${esc(d.c.Age)}</td><td>${esc(d.c.Gender)}</td><td class="n">${d.espera}</td>
       <td>${barra(d.p)}</td><td>${d.estado === 'No contesta' ? '<span class="tag t-re">Reintentar</span>' : `<span class="tag ${d.p >= U ? 't-al' : 't-ok'}">${d.p >= U ? 'Sí' : 'No'}</span>`}</td>${celdaEstado(d)}${celdaNota(d)}</tr>`).join('') + '</tbody>'
     : `<tbody><tr><td class="nota">${datos.length ? (cola.length ? 'No hay citas con este filtro.' : 'No quedan citas por llamar en esta fecha.') : 'Todavía no hay citas. Cargue el archivo CSV con la agenda del centro (paso 1).'}</td></tr></tbody>`;
   $('cajaAtendidas').hidden = !atendidas.length;
-  $('atendidas').innerHTML = atendidas.length ? `<thead><tr>${cabEx}<th class="f">Fecha de cita</th><th class="n">Edad</th><th>Sexo</th><th>Riesgo inicial</th><th>Resultado</th><th>Con la nueva fecha</th><th>Estado</th><th>Nota</th></tr></thead><tbody>` +
-    atendidas.map((d) => `<tr class="${pend[d.clave] ? 'cambio' : ''}">${celEx(d)}<td class="f">${dmy(d.dia)}</td><td class="n">${esc(d.c.Age)}</td><td>${esc(d.c.Gender)}</td><td><s>${pct(d.p)}</s></td>
-      <td><span class="tag ${d.estado === 'No aplica' ? 't-gr' : 't-ok'}">${esc(d.estado)}</span></td>
+  $('atendidas').innerHTML = visAt.length ? `<thead><tr>${cabEx}<th class="f">Fecha de cita</th><th class="n">Edad</th><th>Sexo</th><th>Riesgo inicial</th><th>Con la nueva fecha</th><th>Resultado</th><th>Nota</th></tr></thead><tbody>` +
+    visAt.map((d) => `<tr class="${pend[d.clave] ? 'cambio' : ''}">${celEx(d)}<td class="f">${dmy(d.dia)}</td><td class="n">${esc(d.c.Age)}</td><td>${esc(d.c.Gender)}</td><td><s>${pct(d.p)}</s></td>
       <td>${d.estado === 'Reprogramada' ? (d.p2 !== null ? `${dmy(d.nf)} · espera ${d.espera2} d<br>${barra(d.p2)} <span class="tag ${d.p2 >= U ? 't-al' : 't-ok'}">${d.p2 >= U ? 'Alerta' : 'Sin alerta'}</span>` : '<span class="err">Falta la nueva fecha</span>') : '<span class="nota">—</span>'}</td>
-      ${celdaEstado(d)}${celdaNota(d)}</tr>`).join('') + '</tbody>' : '';
+      ${editando.has(d.clave) ? celdaEstado(d) : celdaFija(d)}${celdaNota(d)}</tr>`).join('') + '</tbody>' : `<tbody><tr><td class="nota">Ninguna cita atendida coincide con la búsqueda.</td></tr></tbody>`;
 }
 
 function cambio(e) {
@@ -446,6 +463,8 @@ function cambio(e) {
   dibujar();
 }
 ['tabla', 'atendidas'].forEach((id) => $(id).addEventListener('change', cambio));
+$('atendidas').addEventListener('click', (e) => { const k = e.target.dataset?.corregir; if (!k) return; editando.add(k); dibujar(); });
+$('buscar').addEventListener('input', dibujar);
 $('aplicar').addEventListener('click', () => {
   const errores = [];
   for (const [k, p] of Object.entries(pend)) {
@@ -455,7 +474,9 @@ $('aplicar').addEventListener('click', () => {
       const r = m.preparar({ ...d.c, ScheduledDay: hoyISO(), AppointmentDay: p.f });
       if (r.error) { errores.push(`Nueva fecha ${dmy(p.f)}: ${r.error.join('; ')}.`); continue; }
     }
-    mem[k] = { e: p.e, n: mem[k]?.n || '', f: p.e === 'Reprogramada' ? p.f : '', t: Date.now() }; delete pend[k];
+    const prev = mem[k], h = [...(prev?.h || [])];
+    if (prev && prev.e && prev.e !== 'Pendiente' && prev.tr) h.push({ e: prev.e, f: prev.f || '', tr: prev.tr });
+    mem[k] = { e: p.e, n: prev?.n || '', f: p.e === 'Reprogramada' ? p.f : '', t: Date.now(), tr: Date.now(), h: h.slice(-5) }; delete pend[k]; editando.delete(k);
   }
   guardar(); $('msjAplicar').textContent = [...new Set(errores)].join(' '); dibujar();
 });
@@ -463,12 +484,12 @@ $('cap').addEventListener('input', () => { capTocada = true; dibujar(); });
 $('fecha').addEventListener('input', () => { if (!capTocada) $('cap').value = Math.ceil(visibles().length * 0.2); dibujar(); });
 $('ver').addEventListener('input', dibujar);
 $('arch').addEventListener('change', (e) => { const fl = e.target.files[0]; if (!fl) return; const rd = new FileReader(); capTocada = false;
-  rd.onload = () => { const o = { nombre: fl.name, cargado: Date.now(), texto: String(rd.result) }; o.guardada = ls.set('agenda_guardada', o); cargar(o.texto, o); };
+  rd.onload = () => { const o = { nombre: fl.name, cargado: Date.now(), texto: String(rd.result).replace(/^\uFEFF/, ''), agregadas: 0 }; o.guardada = ls.set('agenda_guardada', o); agendaActual = o; cargar(o.texto, o); };
   rd.onerror = () => { $('rech').textContent = 'No se pudo leer el archivo.'; }; rd.readAsText(fl); });
 let confirmarBorrado = 0;
 $('borrar').addEventListener('click', () => {
   if (Date.now() - confirmarBorrado > 4000) { confirmarBorrado = Date.now(); $('borrar').textContent = '¿Seguro? Pulse otra vez para borrar'; setTimeout(() => { $('borrar').textContent = 'Borrar datos de este equipo'; }, 4000); return; }
-  ls.del('agenda_guardada'); ls.del('estados_llamadas_v2'); mem = {}; pend = {}; datos = []; extras = []; $('arch').value = '';
+  ls.del('agenda_guardada'); ls.del('estados_llamadas_v2'); mem = {}; pend = {}; agendaActual = null; H = []; datos = []; extras = []; $('arch').value = '';
   $('fecha').innerHTML = ''; $('info').hidden = true; $('borrar').hidden = true; $('borrar').textContent = 'Borrar datos de este equipo'; $('rech').textContent = ''; dibujar();
 });
 
@@ -512,24 +533,46 @@ function evaluar() {
   const c = { Age: $('edad').value, Gender: $('sexo').value, Scholarship: +$('bf').checked, Hipertension: +$('hta').checked,
     Diabetes: +$('dm').checked, Alcoholism: +$('alc').checked, Handcap: $('disc').value, ScheduledDay: $('fs').value, AppointmentDay: $('fa').value };
   const out = $('out');
+  citaRevisada = null; $('cajaAgregar').hidden = true;
   if (String(c.Age).trim() === '' || (!c.Hipertension && !c.Diabetes)) { out.innerHTML = '<p class="nota" style="font-size:16px">Complete la edad y marque hipertensión y/o diabetes para calcular la probabilidad.</p>'; return; }
   const r = m.preparar(c);
   if (r.error) { out.innerHTML = `<p class="err">No se puede calcular la probabilidad:</p><ul class="lista err">${r.error.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>`; return; }
   const p = m.probabilidad(m.puntuar(r.x)), al = p >= U, k = Math.round(p * 100);
+  citaRevisada = c; $('cajaAgregar').hidden = false; $('agregar').disabled = false; $('agregar').textContent = 'Agregar a la agenda';
+  $('msjAgregar').textContent = agendaActual ? `Se sumará a la agenda cargada (${agendaActual.nombre}), en la lista del ${dmy(c.AppointmentDay)}.` : 'No hay agenda cargada: se creará una nueva con esta cita.';
   out.innerHTML = `<div class="cifra" style="color:var(${al ? '--alert' : '--teal'})">${pct(p)}</div>
     <p class="nota" style="margin:4px 0 0">Probabilidad estimada de inasistencia: de cada 100 citas con un perfil similar, se espera que falten unas ${k}.</p>
-    <div class="medidor" style="--u:${(U * 200).toFixed(1)}%"><span class="aguja" style="left:${Math.min(100, p * 200).toFixed(1)}%"></span></div><div class="escala"><span>0 %</span><span>alerta desde ${pct(U)}</span><span>50 %</span></div>
+    <div class="medidor" style="--u:${(U * 200).toFixed(1)}%"><span class="aguja" style="left:${Math.min(100, p * 200).toFixed(1)}%"></span></div><div class="escala" style="position:relative"><span>0 %</span><span style="position:absolute;left:${(U * 200).toFixed(1)}%;transform:translateX(-50%)">alerta desde ${pct(U)}</span><span>50 %</span></div>
     <p style="font-size:18px;font-weight:600;margin:14px 0 6px">${al ? 'Alerta: incluir en la lista de recordatorios' : 'Sin alerta'}</p>
     <ul class="lista"><li>Días de espera: <b>${r.espera}</b>.${r.espera > 7 ? ' El riesgo calculado suele ser menor con menos días de espera: puede probar otra fecha en el formulario.' : ''}</li>
     <li>${al ? 'Programe una llamada o recordatorio antes de la cita.' : 'No requiere acción adicional; siga el procedimiento habitual.'}</li>
     ${r.avisos.map((a) => `<li class="err">${esc(a)}</li>`).join('')}</ul>
     <p class="nota">Decisión final del personal. No es un diagnóstico ni un motivo para negar o condicionar la atención.</p>`;
 }
+let citaRevisada = null;
+const CODIGOS = ['codigohc', 'codigo', 'hc', 'historiaclinica', 'nhc'];
+const celdaCSV = (x) => { const t = String(x ?? ''); return /[;,"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+$('agregar').addEventListener('click', () => {
+  const c = citaRevisada; if (!c) return;
+  if (Object.keys(pend).length) { $('msjAgregar').innerHTML = '<span class="err">Primero aplique los cambios pendientes en "Lista del día".</span>'; return; }
+  const cod = $('cod').value.trim();
+  let o = agendaActual, aviso = '';
+  if (!o) o = { nombre: 'Agenda creada en la herramienta', cargado: Date.now(), agregadas: 0, texto: ['CodigoHC', ...COLS.map((k) => NOMBRE[k])].join(';') };
+  const cab = parseCSV(o.texto)[0].map((h) => h.trim()), jCod = cab.findIndex((h) => CODIGOS.includes(sinTilde(h)));
+  if (cod && jCod < 0) aviso = ' La agenda no tiene columna de código: el código no se guardó.';
+  const fila = cab.map((h, j) => { const k = ALIAS[sinTilde(h)]; return k ? c[k] : (j === jCod ? cod : ''); });
+  o = { ...o, texto: o.texto.replace(/[\r\n]+$/, '') + '\r\n' + fila.map(celdaCSV).join(';'), agregadas: (o.agregadas || 0) + 1 };
+  o.guardada = ls.set('agenda_guardada', o); agendaActual = o;
+  const capPrevio = capTocada; cargar(o.texto, o); capTocada = capPrevio;
+  $('fecha').value = c.AppointmentDay; dibujar();
+  $('agregar').disabled = true; $('agregar').textContent = 'Agregada';
+  $('msjAgregar').innerHTML = `Cita agregada a la lista del ${dmy(c.AppointmentDay)}.${aviso} <a href="#lista">Ver la lista</a>`;
+});
 $('f').addEventListener('input', evaluar); $('f').addEventListener('submit', (e) => e.preventDefault());
 
 // ---------- inicio: restaurar la agenda guardada ----------
 { const o = ls.get('agenda_guardada', null);
-  if (o && o.texto && Date.now() - o.cargado <= DIAS7) cargar(o.texto, { ...o, restaurada: true });
+  if (o && o.texto && Date.now() - o.cargado <= DIAS7) { agendaActual = o; cargar(o.texto, { ...o, restaurada: true }); }
   else if (o) ls.del('agenda_guardada'); }
 ruta(); evaluar(); dibujar();
 }
